@@ -66,16 +66,6 @@ validateCollecting {
 }
 ```
 
-If you need the index inside the block, use the two-parameter overload:
-
-```kotlin
-validateCollecting {
-    verify(order::items).each { index, item ->
-        verify(item::name).notBlank(reason = "Item at index $index must have a name")
-    }
-}
-```
-
 ## Writing rules
 
 Rules in KVerify are extension functions on `Verification<T>`. The built-in rules are all defined this way, and your own
