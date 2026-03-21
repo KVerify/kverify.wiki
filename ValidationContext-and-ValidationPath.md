@@ -61,10 +61,10 @@ returns at the root of any scope before any path segments have been appended.
 
 ### pathName
 
-`pathName` appends a named segment to the path. It has two uses.
+`pathName` appends a named segment to the path. It comes in two forms.
 
-As a custom name for a single value — useful when you want to expose a different name than the property has in code, for
-example a user-facing or localized field name:
+Without a block — returns a new scope for chaining. Useful when you want to attach a custom name to a single value,
+for example a user-facing or localized field name:
 
 ```kotlin
 validateCollecting {
@@ -72,7 +72,8 @@ validateCollecting {
 }
 ```
 
-As a namespace for grouping related checks:
+With a block — runs the block in the new scope and returns `Unit`. Useful for grouping related checks under a common
+path segment:
 
 ```kotlin
 validateCollecting {
@@ -86,12 +87,27 @@ validateCollecting {
 ### pathIndex
 
 `pathIndex` appends an index segment to the path. It mirrors `pathName` but for positional contexts. In most cases
-`each` handles index tracking automatically — `pathIndex` is there when you need manual control:
+`each` handles index tracking automatically — `pathIndex` is there when you need manual control.
+
+Without a block — returns a new scope for chaining:
 
 ```kotlin
 validateCollecting {
     request.items.forEachIndexed { index, item ->
         pathIndex(index).verify(item::name).notBlank()  // path: [0], [1], [2], ...
+    }
+}
+```
+
+With a block — runs the block in the new scope and returns `Unit`:
+
+```kotlin
+validateCollecting {
+    request.items.forEachIndexed { index, item ->
+        pathIndex(index) {
+            verify(item::name).notBlank()  // path: [0], [1], [2], ...
+            verify(item::price).greaterThan(0.0)
+        }
     }
 }
 ```
