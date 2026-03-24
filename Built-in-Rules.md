@@ -129,11 +129,9 @@ All violation types are in the `io.github.kverify.violations` package.
 These types let you handle specific failures by type rather than by parsing strings:
 
 ```kotlin
-result.onInvalid { violations ->
-    violations.filterIsInstance<MinLengthViolation>().forEach {
-        println("${it.validationPath}: must be at least ${it.minLengthAllowed} characters")
-    }
-}
+result.violations
+    .filterIsInstance<MinLengthViolation>()
+    .forEach { println("${it.validationPath}: must be at least ${it.minLengthAllowed} characters") }
 ```
 
 ## Next steps

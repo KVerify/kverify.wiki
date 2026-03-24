@@ -46,11 +46,9 @@ val result = validateCollecting {
 To read the path from a violation:
 
 ```kotlin
-result.onInvalid { violations ->
-    violations.filterIsInstance<PathAwareViolation>().forEach {
-        println("${it.validationPath}: ${it.reason}")
-    }
-}
+result.violations
+    .filterIsInstance<PathAwareViolation>()
+    .forEach { println("${it.validationPath}: ${it.reason}") }
 ```
 
 ### EmptyValidationContext
@@ -129,25 +127,23 @@ val order = Order(
 val result = validateCollecting {
     verify(order::customerName).notBlank()
 
-    verify(order::items).each { index, item ->
+    verify(order::items).each { item ->
         verify(item::name).notBlank()
         verify(item::price).greaterThan(0.0)
     }
 }
 
-result.onInvalid { violations ->
-    violations.filterIsInstance<PathAwareViolation>().forEach {
-        println("${it.validationPath}: ${it.reason}")
-    }
-}
+result.violations
+    .filterIsInstance<PathAwareViolation>()
+    .forEach { println("${it.validationPath}: ${it.reason}") }
 ```
 
 Output:
 
 ```
 ValidationPath("customerName"): Value must not be blank
-ValidationPath(1, "name"): Value must not be blank
-ValidationPath(1, "price"): Value must be greater than 0.0. Actual: -1.0
+ValidationPath("items", 1, "name"): Value must not be blank
+ValidationPath("items", 1, "price"): Value must be greater than 0.0. Actual: -1.0
 ```
 
 ---

@@ -42,18 +42,16 @@ data class PasswordTooShortViolation(
 This lets you handle failures by type rather than by parsing strings:
 
 ```kotlin
-result.onInvalid { violations ->
-    violations.forEach { violation ->
-        val message = when (violation) {
-            is PasswordTooShortViolation ->
-                "Try a longer password (minimum: ${violation.minimumLength})"
-            is EmailFormatViolation ->
-                "Please check your email format"
-            else -> violation.reason
-        }
-
-        println(message)
+for (violation in result.violations) {
+    val message = when (violation) {
+        is PasswordTooShortViolation ->
+            "Try a longer password (minimum: ${violation.minimumLength})"
+        is EmailFormatViolation ->
+            "Please check your email format"
+        else -> violation.reason
     }
+
+    println(message)
 }
 ```
 
