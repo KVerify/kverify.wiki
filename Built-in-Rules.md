@@ -35,6 +35,9 @@ validateCollecting {
 
 Applied to `Verification<T>` where `T : Comparable<T>`.
 
+Comparable rules work with any type that implements `Comparable<T>`, including
+integers, decimals, versions, dates, etc.
+
 | Rule                | Fails when                                      | Violation type         |
 |---------------------|-------------------------------------------------|------------------------|
 | `atLeast(min)`      | The value is less than `min` (inclusive)        | `AtLeastViolation`     |
@@ -45,9 +48,11 @@ Applied to `Verification<T>` where `T : Comparable<T>`.
 
 ```kotlin
 validateCollecting {
+    verify(user::age).atLeast(18)
+    verify(release::version).atLeast(requiredVersion)
+    verify(session::createdAt).atMost(now)
     verify(order::total).greaterThan(0.0)
     verify(product::rating).between(1, 5)
-    verify(user::age).atLeast(18)
 }
 ```
 
