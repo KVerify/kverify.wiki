@@ -1,143 +1,77 @@
 # ValidationScope
 
-## Collecting validation
+A `ValidationScope` is the receiver of every validation block. It holds two things:
 
-`validateCollecting` runs all rules unconditionally and returns a `ValidationResult` containing every violation that was
-produced. A failed rule never prevents subsequent rules from running.
+- a `validationStrategy`, which decides what happens when a rule reports a violation (see
+  [Custom Strategies](Custom-Strategies));
+- a `validationContext`, which carries the validation path and any data of your own (see
+  [ValidationContext](ValidationContext)).
 
-```kotlin
-val result = validateCollecting {
-    verify(user::name).notBlank().minLength(3)
-    verify(user::email).notBlank()
-    verify(user::age).atLeast(18)
-}
-```
+`validateCollecting` and `validateThrowing` create a scope and run your block in it. A scope is never changed: every
+function that "adds" something to it returns a new scope.
 
-`ValidationResult` exposes two properties:
+## ValueValidationScope
 
-```kotlin
-result.isValid   // true if no violations were produced
-result.isInvalid // true if at least one violation was produced
-```
+A `ValueValidationScope<V>` is a `ValidationScope` that also holds a `value`. Rules are extension functions on it, which
+is why `notBlank` is available for a `String` and `atLeast` for an `Int`.
 
-And four ways to act on it:
-
-```kotlin
-// Run a block if valid
-result.onValid {
-    println("All good!")
-}
-
-// Run a block with the violation list if invalid
-result.onInvalid { violations ->
-    violations.forEach { println(it.reason) }
-}
-
-// Throw a ValidationException if invalid, do nothing if valid
-result.throwOnInvalid()
-
-// Branch on both outcomes and return a value
-val response = result.fold(
-    onValid = { Response.ok() },
-    onInvalid = { violations -> Response.badRequest(violations) }
-)
-```
-
-Use `validateCollecting` when you want to report all problems at once — forms, API request validation, DTO validation.
-
-## Throwing validation
-
-`validateThrowing` stops at the first failed rule and throws immediately.
-
-```kotlin
-validateThrowing {
-    verify(order::total).atLeast(minimumAmount)
-    verify(order::items).minSize(1)
-}
-```
-
-A failed rule throws a `ViolationException`, which carries the single violation that caused it. `ViolationException` is
-a subtype of `ValidationException`, which carries a list — the subtype relationship matters when catching exceptions
-from code that may use either scope.
-
-```kotlin
-try {
-    validateThrowing {
-        verify(order::total).atLeast(minimumAmount)
-        verify(order::items).minSize(1)
-    }
-} catch (e: ViolationException) {
-    println(e.violation.reason)
-}
-```
-
-If all rules pass, `validateThrowing` returns the value of the block normally — so it can be used inline:
-
-```kotlin
-val validated = validateThrowing {
-    verify(user::age).atLeast(18)
-    processUser(user)
-}
-```
-
-Use `validateThrowing` when a single violation means the operation cannot proceed — business logic, use cases, internal
-invariants.
-
-## enforce and failIf
-
-`verify` is the most common way to apply rules, but the scope exposes two lower-level functions that are useful when you
-need more control.
-
-`enforce` takes a `Rule` — a functional interface whose single method returns a `Violation` on failure, or `null` on
-success. It can be passed as a lambda:
+`forProperty` creates one from a property reference and adds the name of the property to the path:
 
 ```kotlin
 validateCollecting {
-    enforce {
-        if (user.name.isBlank()) violation("Name must not be blank") else null
-    }
+    forProperty(user::name).notBlank()
 }
 ```
 
-`failIf` is a convenience wrapper that reads more naturally for simple boolean checks:
+`forValue` creates one from any value and leaves the path as it is (see [Custom Paths](Custom-Paths)). To apply several
+rules to the same value, call them inside `run` (see [Getting Started](Getting-Started)).
+
+## failIf and failWith
+
+Rules call two functions on the scope to report a violation. You can call them directly for a check that no rule covers:
 
 ```kotlin
 validateCollecting {
-    failIf({ user.age < 18 }) {
-        violation("User must be at least 18 years old")
+    failIf(user.name.isBlank()) {
+        ViolationReason("Name must not be blank")
+    }
+
+    if (user.address.city.isEmpty()) {
+        failWith(ViolationReason("City must not be empty"))
     }
 }
 ```
 
-Both behave according to the active scope — in a collecting scope they accumulate violations, in a throwing scope they
-throw immediately.
+`failIf` takes a condition and a lambda that builds the violation. The lambda runs only when the condition is `true`, so
+a violation is not created for a value that is valid. `failWith` passes a violation you have already built to the
+strategy of the scope.
 
-## Custom scope implementation
+Both do what the strategy of the scope says: `validateCollecting` stores the violation, `validateThrowing` throws it.
 
-`ValidationScope` is an interface with two members: `validationContext` and `enforce`. Implementing it is
-straightforward when the built-in collecting and throwing behaviors don't fit your needs — for example, a scope that
-logs violations as they occur:
+For writing your own reusable rules, see [Custom Rules](Custom-Rules).
+
+## Creating a scope yourself
+
+`validateCollecting` and `validateThrowing` are shortcuts. A scope can be created from any strategy and context:
 
 ```kotlin
-class LoggingValidationScope(
-    override val validationContext: ValidationContext,
-    private val logger: Logger,
-) : ValidationScope {
-    override fun enforce(rule: Rule) {
-        val violation = rule.check() ?: return
-        logger.warn("Validation failed: ${violation.reason}")
-    }
-}
+val violations = mutableListOf<Violation>()
+
+val scope =
+    ValidationScope(
+        validationStrategy = CollectingValidationStrategy(violations),
+        validationContext = EmptyValidationContext,
+    )
+
+scope.forProperty(user::name).notBlank()
 ```
 
-Custom scopes integrate with the rest of the library without any additional wiring — `verify`, `failIf`, and scope
-extension functions all work on any `ValidationScope` implementation.
-
-## Path control
-
-`pathName` and `pathIndex` let you append named or indexed segments to the validation path manually. They are covered in
-depth on the [ValidationContext & ValidationPath](ValidationContext-and-ValidationPath) page.
+`ValidationScope` and `ValueValidationScope` are interfaces that can change in any release, so implementing one
+produces a warning until you opt in with `@OptIn(InternalForInheritanceKverifyApi::class)`. To change what happens to a
+reported violation, write a [strategy](Custom-Strategies); to carry data of your own, write a
+[context element](Custom-Element).
 
 ## Next steps
 
-- [Built-in Rules](Built-in-Rules) — full reference for the rules available out of the box
+- [Custom Strategies](Custom-Strategies) — what happens to a reported violation
+- [ValidationContext](ValidationContext) — what a scope carries besides the strategy

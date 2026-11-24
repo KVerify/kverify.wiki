@@ -1,7 +1,7 @@
 # Violation
 
-A `Violation` represents a single validation failure. It is the fundamental unit of failed validation in KVerify — every
-failed rule produces exactly one.
+A `Violation` represents a single validation failure. It is the unit of failed validation in KVerify: every failed rule
+reports exactly one.
 
 The interface is minimal by design:
 
@@ -11,99 +11,123 @@ interface Violation {
 }
 ```
 
-## The violation() factory
+`Violation` is in `kverify-core`, in the package `io.github.kverify.core`.
 
-For simple, one-off violations that don't need to carry structured data, use the `violation()` factory function:
+## ViolationReason
+
+For a one-off violation that carries only a message, use `ViolationReason`:
 
 ```kotlin
-enforce {
-    if (user.name.isBlank()) violation("Name must not be blank") else null
+validateCollecting {
+    failIf(account.username.isBlank()) {
+        ViolationReason("Username must not be blank")
+    }
 }
 ```
 
-This is the quickest way to produce a violation, and it's a good fit for custom rules where the reason string is all you
-need.
+`ViolationReason` has a `reason` and nothing else, so it is the quickest violation to write and a good fit for a custom
+rule where the message is all you need. It compares by `reason`:
+
+```kotlin
+ViolationReason("x") == ViolationReason("x") // true
+```
 
 ## Custom violation types
 
-When a failure carries information beyond a message — for example, the actual value, the constraint that was violated,
-or a code your API can act on — implement `Violation` directly:
+When a failure carries more than a message — the actual value, the limit that was broken, a code your API can act
+on — implement `Violation` yourself:
 
 ```kotlin
-data class PasswordTooShortViolation(
+class PasswordTooShortViolation(
     val actualLength: Int,
     val minimumLength: Int,
 ) : Violation {
-    override val reason =
+    override val reason: String =
         "Password must be at least $minimumLength characters, but got $actualLength"
 }
 ```
 
-This lets you handle failures by type rather than by parsing strings:
+A class like this is also how you keep failures apart by type. Handling them by type is more reliable than parsing
+messages:
 
 ```kotlin
-for (violation in result.violations) {
-    val message = when (violation) {
-        is PasswordTooShortViolation ->
-            "Try a longer password (minimum: ${violation.minimumLength})"
-        is EmailFormatViolation ->
-            "Please check your email format"
-        else -> violation.reason
-    }
+for (violation in violations) {
+    val message =
+        when (violation) {
+            is NotBlankViolation -> "Fill in the field"
+            is MinLengthViolation -> "Use at least ${violation.minLength} characters"
+            is PasswordTooShortViolation -> "Try a longer password (minimum: ${violation.minimumLength})"
+            else -> violation.reason
+        }
 
     println(message)
 }
 ```
 
-Typed violations are one of KVerify's core strengths — use them wherever the caller needs to react to a specific failure
-differently than others.
+Typed violations are one of KVerify's strengths: use them wherever the caller needs to react to one failure differently
+from another.
 
-## PathAwareViolation
+## ViolationWithPath
 
-If you have `kverify-rule-set` on your classpath, `PathAwareViolation` is available as an extension of `Violation` that
-also carries the path to the value that failed:
+`ViolationWithPath` is a `Violation` that also holds the path of the value that failed:
 
 ```kotlin
-interface PathAwareViolation : Violation {
-    val validationPath: ValidationPath
+interface ViolationWithPath : Violation {
+    val validationPath: List<ValidationPathSegment>
 }
 ```
 
-All built-in rule violations implement `PathAwareViolation`. If you are writing custom violations for use alongside
-built-in rules, implementing it keeps your violations consistent with the rest of the library:
+All the violations of the [built-in rules](Built-in-Rules) implement it. Because it is an interface of `kverify-core`, your
+own violations can implement it too, and then they can be read together with the built-in ones:
 
 ```kotlin
-data class PasswordTooShortViolation(
+class PasswordTooShortViolation(
     val actualLength: Int,
     val minimumLength: Int,
-    override val validationPath: ValidationPath,
-) : PathAwareViolation {
-    override val reason =
+    override val validationPath: List<ValidationPathSegment>,
+) : ViolationWithPath {
+    override val reason: String =
         "Password must be at least $minimumLength characters, but got $actualLength"
 }
 ```
 
-The `validationPath` is typically obtained from the active scope inside a rule:
+Inside a rule, the path of the value that is being validated is `validationContext.toValidationPath()`:
 
 ```kotlin
-fun Verification<String>.minPasswordLength(min: Int): Verification<String> =
-    apply {
-        val actualLength = value.length
-        scope.failIf({ actualLength < min }) {
-            PasswordTooShortViolation(
-                actualLength = actualLength,
-                minimumLength = min,
-                validationPath = scope.validationContext.validationPath(),
-            )
-        }
+fun ValueValidationScope<String>.minPasswordLength(minimumLength: Int) {
+    val actualLength = value.length
+
+    failIf(actualLength < minimumLength) {
+        PasswordTooShortViolation(
+            actualLength = actualLength,
+            minimumLength = minimumLength,
+            validationPath = validationContext.toValidationPath(),
+        )
     }
+}
 ```
 
-If you only depend on `kverify-core` or path information isn't relevant to your use case, implementing `Violation`
-directly is perfectly fine.
+To read the paths of all the violations, filter by the interface:
+
+```kotlin
+violations
+    .filterIsInstance<ViolationWithPath>()
+    .forEach { println("${it.validationPath}: ${it.reason}") }
+```
+
+For an account with a blank username and a three-character password, validated with `notBlank`, `minLength(8)` and
+`minPasswordLength(8)`, the code prints:
+
+```text
+[NamePathSegment(username)]: Must not be blank
+[NamePathSegment(password)]: Length must be at least 8
+[NamePathSegment(password)]: Password must be at least 8 characters, but got 3
+```
+
+A violation that does not implement `ViolationWithPath` is simply left out by `filterIsInstance`. If path information
+is not relevant to your use case, implementing `Violation` is perfectly fine.
 
 ## Next steps
 
-- [ValidationContext & ValidationPath](ValidationContext-and-ValidationPath) — understand how path information travels
-  through validation
-- [Verification](Verification) — the primary surface for chaining rules
+- [Custom Paths](Custom-Paths) — how path information is built and read
+- [Custom Rules](Custom-Rules) — write rules that report your violations

@@ -5,74 +5,87 @@ see [Installation](Installation).
 
 ## Your first validation
 
-KVerify validations are built around three ideas: you create a scope, verify values inside it, and get a result back.
+A validation is a block of code that runs inside a `ValidationScope`. You can open a scope with `validateCollecting`,
+take the value you want to check with `forProperty`, and call a rule on it:
 
 ```kotlin
+import io.github.kverify.core.forProperty
+import io.github.kverify.core.validateCollecting
+import io.github.kverify.ruleset.atLeast
+
 data class User(
     val name: String,
-    val email: String,
     val age: Int,
 )
 
-val user = User(name = "", email = "bob@example.com", age = 17)
+fun main() {
+    val user = User(name = "", age = 17)
 
-val result = validateCollecting {
-    verify(user::name).notBlank().minLength(3)
-    verify(user::email).notBlank()
-    verify(user::age).atLeast(18, reason = "User must be at least 18 years old")
+    val violations =
+        validateCollecting {
+            forProperty(user::age).atLeast(18)
+        }
+
+    violations.forEach(::println)
 }
 ```
 
-`validateCollecting` runs every rule regardless of failures — it never stops early. This makes it ideal for forms, APIs,
-and DTOs where you want to report all problems at once.
+The code prints:
 
-Every built-in rule accepts an optional `reason` parameter. When omitted, a sensible default is used — but supplying
-your own message is encouraged wherever the context makes a more precise explanation valuable.
+```text
+AtLeastViolation(min=18, validationPath=[NamePathSegment(age)], reason=Must be at least 18)
+```
 
-`result` is a `ValidationResult`. You can inspect it like this:
+`validateCollecting` runs every rule and returns the violations as a `List<Violation>`. An empty list means that the
+value is valid. `forProperty` takes a property reference such as `user::age`, so each violation can report where it was
+found: `[NamePathSegment(age)]`.
+
+## Several rules on one value
+
+Rules are extension functions on the scope that `forProperty` returns, and they return `Unit`. To apply several rules
+to the same value, call them inside `run`/`apply`:
 
 ```kotlin
-result.fold(
-    onValid = { println("All good!") },
-    onInvalid = { violations ->
-        violations.forEach { println(it.reason) }
+import io.github.kverify.ruleset.minLength
+import io.github.kverify.ruleset.notBlank
+
+validateCollecting {
+    forProperty(user::name).run {
+        notBlank()
+        minLength(3)
     }
-)
-```
-
-For `user` above, this would print:
-
-```
-Value must not be blank
-User must be at least 18 years old
-```
-
-## Using property references
-
-Notice that `verify` is called with `user::name` rather than `user.name`. This is the recommended approach — passing a
-property reference lets KVerify automatically include the property name in any violations it produces, which makes
-failure messages much easier to trace back to the source.
-
-If you don't have a property reference available, `verify(value)` works too, but violations will not carry path
-information automatically.
-
-## Throwing on the first failure
-
-If you'd rather stop at the first violation instead of collecting all of them, use `validateThrowing`:
-
-```kotlin
-validateThrowing {
-    verify(order::total).atLeast(minimumAmount)
-    verify(order::items).minSize(1)
 }
 ```
 
-The first rule that fails throws a `ViolationException` immediately. This is a good fit for business logic and use cases
-where a single violation means the operation cannot proceed.
+For a blank name, the violations are:
 
-Choosing between the two is covered in depth on the [ValidationScope](ValidationScope) page.
+```text
+NotBlankViolation(validationPath=[NamePathSegment(name)], reason=Must not be blank)
+MinLengthViolation(minLength=3, validationPath=[NamePathSegment(name)], reason=Length must be at least 3)
+```
+
+## Your own message
+
+Every built-in rule takes an optional `reason`. When it is omitted, a default message is used:
+
+```kotlin
+forProperty(user::age).atLeast(18, reason = "User must be at least 18 years old")
+```
+
+```text
+AtLeastViolation(min=18, validationPath=[NamePathSegment(age)], reason=User must be at least 18 years old)
+```
+
+## Where things live
+
+| Package                     | Contains                                                                                     |
+|-----------------------------|----------------------------------------------------------------------------------------------|
+| `io.github.kverify.core`    | Everything in `kverify-core`: scopes, strategies, violations, contexts, paths and exceptions |
+| `io.github.kverify.ruleset` | Everything in `kverify-rule-set`: the built-in rules and their violations                    |
 
 ## Next steps
 
-- [ValidationScope](ValidationScope) — understand the entry point for all validations
-- [Built-in Rules](Built-in-Rules) — full reference for the rules used above
+- [Nullable Values](Nullable-Values) — validate a value that can be `null`
+- [Custom Rules](Custom-Rules) — write a rule that is not built in
+- [Custom Paths](Custom-Paths) — give a value a name of your own in the path
+- [Built-in Rules](Built-in-Rules) — the full list of rules
